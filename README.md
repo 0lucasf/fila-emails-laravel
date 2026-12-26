@@ -1,7 +1,13 @@
 # Fila de E-mails — cadastro que não espera o e-mail
 
+[![CI](https://github.com/0lucasf/fila-emails-laravel/actions/workflows/ci.yml/badge.svg)](https://github.com/0lucasf/fila-emails-laravel/actions/workflows/ci.yml)
+
 Cadastro simples em Laravel (nome, e-mail e senha) com um detalhe que faz
 diferença: o e-mail de boas-vindas **não** é enviado durante o cadastro.
+
+![Tela de cadastro](docs/screenshot.png)
+
+*Captura real da tela de cadastro rodando localmente.*
 
 ## O problema
 
@@ -83,11 +89,64 @@ Depois de mudar o `.env`, reinicie o worker para ele pegar a configuração nova
 php artisan test
 ```
 
+São 11 testes (43 asserções), também rodados no CI do GitHub Actions a
+cada push, junto com o `composer audit --locked` das dependências.
+
 Os testes cobrem: cadastro cria o usuário e despacha o job na fila
 `emails` sem enviar e-mail na requisição, senha guardada com hash,
 e-mail duplicado rejeitado (inclusive com caixa diferente), validação
 em português, job enviando o mailable certo para a pessoa certa e job
 de usuário apagado encerrando sem erro.
+
+## Arquitetura e modelagem
+
+- `app/Http/Controllers/CadastroController.php` — valida nome, e-mail e
+  senha, cria o usuário com senha em hash e despacha o job; a resposta não
+  espera o envio.
+- `app/Jobs/EnviarEmailBoasVindas.php` — job da fila `emails`, com 3
+  tentativas e espera de 10s, 60s e 300s entre elas. Se o usuário tiver
+  sido apagado antes de o worker rodar, registra no log e encerra sem
+  enviar.
+- `app/Mail/BoasVindas.php` — o mailable (assunto e views do e-mail).
+- Tabelas: `users` (cadastro), `jobs` (fila com driver `database`) e
+  `failed_jobs` (jobs que falharam de vez, com o erro registrado).
+
+Fluxo resumido: `POST /cadastro` → usuário criado + job gravado em `jobs`
+→ resposta imediata → worker (`queue:work --queue=emails`) pega o job →
+e-mail enviado (ou gravado no log, com o mailer padrão).
+
+## Variáveis de ambiente
+
+| Variável | Para quê |
+|---|---|
+| `APP_KEY` | Chave da aplicação Laravel (`php artisan key:generate`) |
+| `DB_CONNECTION` | `sqlite` por padrão (usuários e fila no mesmo banco) |
+| `QUEUE_CONNECTION` | `database` — é o que faz a fila morar na tabela `jobs` |
+| `MAIL_MAILER` | `log` por padrão (nada sai de verdade); `smtp` para enviar |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD` | Servidor SMTP, só quando `MAIL_MAILER=smtp` |
+| `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | Remetente do e-mail de boas-vindas |
+
+## Segurança e tratamento de erros
+
+- Senha guardada só com hash; e-mail duplicado é recusado mesmo com caixa
+  diferente (`Ana@exemplo.com` × `ana@exemplo.com`).
+- Validação em português, com nome, e-mail válido e senha mínima.
+- Cadastro limitado a 10 tentativas por minuto por IP (`throttle:10,1`).
+- Sem lista pública de cadastros: nome e e-mail de quem se cadastrou não
+  ficam expostos sem login.
+- Falha de envio não quebra o cadastro: o job tenta de novo e, se falhar
+  de vez, cai em `failed_jobs` com o erro no log.
+
+## Roteiro manual de conferência
+
+1. Suba o site e o worker em dois terminais (passos acima).
+2. Faça um cadastro em `http://localhost:8000/cadastro`: a resposta de
+   sucesso volta na hora e o worker mostra o job sendo processado.
+3. Com o mailer `log`, abra `storage/logs/laravel.log` e confira o e-mail
+   de boas-vindas inteiro gravado lá.
+4. Tente cadastrar o mesmo e-mail de novo: deve ser recusado.
+5. Pare o worker e cadastre outro e-mail: o job fica parado na tabela
+   `jobs` até o worker voltar — é a fila funcionando.
 
 ## Decisões e limitações
 
@@ -102,3 +161,10 @@ de usuário apagado encerrando sem erro.
 - O cadastro tem limite de 10 tentativas por minuto por IP
   (`throttle:10,1`) para dificultar abuso.
 - Não há login nem confirmação de e-mail: o foco aqui é a fila.
+
+## Licença e autoria
+
+Projeto de portfólio de Lucas França. Este repositório ainda não tem um
+arquivo de licença definido; sem licença, o padrão do GitHub é que todos
+os direitos ficam reservados ao autor — ou seja, dá para ler e estudar o
+código, mas não reutilizar em outro projeto sem permissão.

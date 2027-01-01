@@ -161,4 +161,23 @@ class CadastroTest extends TestCase
         $this->assertSame(3, $job->tries);
         $this->assertSame([10, 60, 300], $job->backoff);
     }
+
+    public function test_entrada_malformada_nao_gera_erro_500(): void
+    {
+        Queue::fake();
+
+        $this->from('/cadastro')->post('/cadastro', [
+            'name' => ['Ana'],
+            'email' => 'ana@exemplo.com',
+            'password' => 'senha-forte-123',
+        ])->assertRedirect('/cadastro')->assertSessionHasErrors('name');
+
+        $this->from('/cadastro')->post('/cadastro', [
+            'name' => 'Ana Souza',
+            'email' => ['ana@exemplo.com'],
+            'password' => 'senha-forte-123',
+        ])->assertRedirect('/cadastro')->assertSessionHasErrors('email');
+
+        $this->assertDatabaseCount('users', 0);
+    }
 }

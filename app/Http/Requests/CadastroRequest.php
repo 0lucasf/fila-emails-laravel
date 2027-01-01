@@ -16,15 +16,18 @@ class CadastroRequest extends FormRequest
     {
         // E-mail sempre em minúsculas para a regra de unicidade não
         // deixar passar "Ana@exemplo.com" e "ana@exemplo.com".
-        if ($this->filled('email')) {
+        // Entrada malformada (name[]=x, email[]=x) fica como está e
+        // cai na validação com mensagem, em vez de quebrar com 500
+        // ao tentar converter array para texto.
+        if (is_string($this->input('email'))) {
             $this->merge([
-                'email' => mb_strtolower(trim((string) $this->input('email'))),
+                'email' => mb_strtolower(trim($this->input('email'))),
             ]);
         }
 
-        if ($this->filled('name')) {
+        if (is_string($this->input('name'))) {
             $this->merge([
-                'name' => trim((string) $this->input('name')),
+                'name' => trim($this->input('name')),
             ]);
         }
     }

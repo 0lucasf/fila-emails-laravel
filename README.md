@@ -89,7 +89,7 @@ Depois de mudar o `.env`, reinicie o worker para ele pegar a configuração nova
 php artisan test
 ```
 
-São 11 testes (43 asserções), também rodados no CI do GitHub Actions a
+São 12 testes (52 asserções), também rodados no CI do GitHub Actions a
 cada push, junto com o `composer audit --locked` das dependências.
 
 Os testes cobrem: cadastro cria o usuário e despacha o job na fila
